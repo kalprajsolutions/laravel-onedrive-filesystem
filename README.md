@@ -12,6 +12,7 @@
   <a href="https://packagist.org/packages/kalprajsolutions/laravel-onedrive-filesystem"><img src="https://img.shields.io/packagist/dt/kalprajsolutions/laravel-onedrive-filesystem.svg?style=flat-square" alt="Total Downloads"></a>
   <a href="https://packagist.org/packages/kalprajsolutions/laravel-onedrive-filesystem"><img src="https://img.shields.io/packagist/l/kalprajsolutions/laravel-onedrive-filesystem.svg?style=flat-square" alt="License"></a>
   <a href="https://packagist.org/packages/kalprajsolutions/laravel-onedrive-filesystem"><img src="https://img.shields.io/packagist/php-v/kalprajsolutions/laravel-onedrive-filesystem.svg?style=flat-square" alt="PHP Version"></a>
+  <a href="https://github.com/kalprajsolutions/laravel-onedrive-filesystem/actions/workflows/ci.yml"><img src="https://github.com/kalprajsolutions/laravel-onedrive-filesystem/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
 </p>
 
 # Laravel OneDrive Filesystem
@@ -21,6 +22,8 @@ Use **Microsoft OneDrive for Business** as a native Laravel filesystem disk. Thi
 Works with `Storage::disk('onedrive')` exactly like local or S3 storage. Upload files, download files, manage directories, generate sharing URLs — all through Laravel's standard Storage facade.
 
 **Laravel 10, 11, and 12** supported. **PHP 8.1+** required.
+
+![Demo of laravel-onedrive-filesystem: uploading to OneDrive through the Storage facade and seeing the file in OneDrive](docs/demo.gif)
 
 ---
 
