@@ -21,7 +21,7 @@ Use **Microsoft OneDrive for Business** as a native Laravel filesystem disk. Thi
 
 Works with `Storage::disk('onedrive')` exactly like local or S3 storage. Upload files, download files, manage directories, generate sharing URLs — all through Laravel's standard Storage facade.
 
-**Laravel 10, 11, and 12** supported. **PHP 8.1+** required.
+**Laravel 10, 11, 12, and 13** supported. **PHP 8.1+** required (Laravel 13 needs PHP 8.3+).
 
 ![Demo of laravel-onedrive-filesystem: uploading to OneDrive through the Storage facade and seeing the file in OneDrive](docs/demo.gif)
 
@@ -48,6 +48,7 @@ This package fixes all of that. It registers as a real Laravel filesystem driver
 | Multiple OneDrive accounts | ✅ | ❌ | ❌ | ❌ |
 | Laravel 10 support | ✅ | ❌ | ✅ | ✅ |
 | Laravel 12 support | ✅ | ✅ | ✅ | ✅ |
+| Laravel 13 support | ✅ | ✅ | ✅ | ✅ |
 | Scoped base path (`GRAPH_BASE_PATH`) | ✅ | ❌ | ❌ | ❌ |
 | Pure OneDrive focus (no bloat) | ✅ | ✅ | ❌ (SharePoint included) | ❌ (Mail, Teams, Excel included) |
 
@@ -324,7 +325,7 @@ Access tokens are automatically cached using Laravel's default cache driver. You
 
 ### What Laravel versions are supported?
 
-Laravel 10, 11, and 12.
+Laravel 10, 11, 12, and 13.
 
 ### Can I use this with personal Microsoft accounts?
 
@@ -366,6 +367,8 @@ Open an issue on [GitHub](https://github.com/kalprajsolutions/laravel-onedrive-f
 ## Changelog
 
 See [CHANGELOG.md](CHANGELOG.md) for recent changes.
+
+**v1.2** — Added Laravel 13 support.
 
 **v1.1** — Added chunk upload support for files larger than 4 MiB via Microsoft Graph upload sessions.
 
