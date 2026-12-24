@@ -11,10 +11,56 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # 8.1 omitted: only Laravel 10/11 resolve on it and both are EOL, so
-        # every release is blocked by unresolved security advisories
-        php: ['8.2', '8.3']
-    name: PHP ${{ matrix.php }}
+        include:
+          - laravel: '8'
+            testbench: '^6.0'
+            illuminate: '^8.0'
+            php: '8.0'
+          - laravel: '8'
+            testbench: '^6.0'
+            illuminate: '^8.0'
+            php: '8.1'
+          - laravel: '9'
+            testbench: '^7.0'
+            illuminate: '^9.0'
+            php: '8.0'
+          - laravel: '9'
+            testbench: '^7.0'
+            illuminate: '^9.0'
+            php: '8.2'
+          - laravel: '10'
+            testbench: '^8.0'
+            illuminate: '^10.0'
+            php: '8.1'
+          - laravel: '10'
+            testbench: '^8.0'
+            illuminate: '^10.0'
+            php: '8.3'
+          - laravel: '11'
+            testbench: '^9.0'
+            illuminate: '^11.0'
+            php: '8.2'
+          - laravel: '11'
+            testbench: '^9.0'
+            illuminate: '^11.0'
+            php: '8.4'
+          - laravel: '12'
+            testbench: '^10.0'
+            illuminate: '^12.0'
+            php: '8.2'
+          - laravel: '12'
+            testbench: '^10.0'
+            illuminate: '^12.0'
+            php: '8.5'
+          - laravel: '13'
+            testbench: '^11.0'
+            illuminate: '^13.0'
+            php: '8.3'
+          - laravel: '13'
+            testbench: '^11.0'
+            illuminate: '^13.0'
+            php: '8.5'
+    name: Laravel ${{ matrix.laravel }} / PHP ${{ matrix.php }}
     steps:
       - uses: actions/checkout@v4
 
@@ -27,7 +73,20 @@ jobs:
         run: composer validate
 
       - name: Install dependencies
-        run: composer install --prefer-dist --no-interaction --no-progress
+        run: |
+          # Resolve per matrix entry instead of using the committed lock file.
+          rm -f composer.lock
+          # Laravel 8-11 are EOL and have unfixed security advisories. That
+          # must not block the compatibility matrix; the package itself has no
+          # production dependency audit exemption.
+          composer config policy.advisories.block false
+          composer update --prefer-dist --no-interaction --no-progress --no-audit \
+            --with "orchestra/testbench:${{ matrix.testbench }}" \
+            --with "illuminate/support:${{ matrix.illuminate }}" \
+            --with "illuminate/filesystem:${{ matrix.illuminate }}"
 
-      - name: Lint source files
-        run: find src -name '*.php' -print0 | xargs -0 -n1 php -l
+      - name: Lint source and test files
+        run: find src tests -name '*.php' -print0 | xargs -0 -n1 php -l
+
+      - name: Run tests
+        run: vendor/bin/phpunit --colors=never
