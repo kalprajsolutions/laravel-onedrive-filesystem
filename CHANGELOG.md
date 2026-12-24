@@ -2,7 +2,7 @@
 
 All notable changes to `kalprajsolutions/laravel-onedrive-filesystem` are documented here.
 
-## [Unreleased]
+## [1.5]
 
 ### Added
 
