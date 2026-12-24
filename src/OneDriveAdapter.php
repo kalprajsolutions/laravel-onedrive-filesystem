@@ -370,11 +370,42 @@ class OneDriveAdapter implements FilesystemAdapter
     public function move(string $source, string $destination, Config $config): void
     {
         try {
-            $this->copy($source, $destination, $config);
-            $this->delete($source);
+            $destPath = trim($this->prefixer->prefixPath($destination), '/');
+
+            $parts = explode('/', $destPath);
+            $newName = array_pop($parts);
+            $parentPath = implode('/', $parts);
+
+            $url = $this->getApiUrl($source) . '?@microsoft.graph.conflictBehavior=replace';
+
+            $response = $this->client->patch($url, [
+                'json' => [
+                    'parentReference' => [
+                        'path' => $this->getParentReferencePath($parentPath),
+                    ],
+                    'name' => $newName,
+                ],
+                'http_errors' => false,
+            ]);
+
+            if ($response->getStatusCode() >= 400) {
+                throw new \RuntimeException('Failed to move: ' . $response->getBody()->getContents());
+            }
         } catch (\Throwable $e) {
             throw UnableToMoveFile::fromLocationTo($source, $destination, $e);
         }
+    }
+
+    /**
+     * Build the path used in a parentReference payload.
+     */
+    private function getParentReferencePath(string $parentPath): string
+    {
+        $parentPath = trim($parentPath, '/');
+
+        return $parentPath === ''
+            ? '/drive/root:'
+            : '/drive/root:/' . $parentPath;
     }
 
     /**

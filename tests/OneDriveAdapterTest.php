@@ -445,4 +445,53 @@ class OneDriveAdapterTest extends TestCase
             $this->baseUrl() . '/root:/MyApp/folder/file.txt'
         );
     }
+
+    public function testMoveUsesSinglePatchWithoutCopyOrDelete(): void
+    {
+        $adapter = $this->makeAdapter([
+            $this->jsonResponse(200, ['id' => 'item-1', 'name' => 'renamed.txt']),
+        ]);
+
+        $adapter->move('folder/source.txt', 'archive/renamed.txt', new Config());
+
+        $this->assertCount(1, $this->history);
+
+        $request = $this->assertRequest(
+            0,
+            'PATCH',
+            $this->baseUrl() . '/root:/folder/source.txt?@microsoft.graph.conflictBehavior=replace'
+        );
+
+        $json = $this->requestJson($request);
+        $this->assertSame('/drive/root:/archive', $json['parentReference']['path']);
+        $this->assertSame('renamed.txt', $json['name']);
+    }
+
+    public function testMoveToRootUsesRootParentReference(): void
+    {
+        $adapter = $this->makeAdapter([
+            $this->jsonResponse(200, ['id' => 'item-1']),
+        ]);
+
+        $adapter->move('folder/source.txt', 'moved.txt', new Config());
+
+        $this->assertRequest(
+            0,
+            'PATCH',
+            $this->baseUrl() . '/root:/folder/source.txt?@microsoft.graph.conflictBehavior=replace'
+        );
+
+        $this->assertSame('/drive/root:', $this->requestJson($this->lastRequest())['parentReference']['path']);
+    }
+
+    public function testMoveThrowsOnApiError(): void
+    {
+        $adapter = $this->makeAdapter([
+            $this->jsonResponse(409, ['error' => ['code' => 'nameAlreadyExists']]),
+        ]);
+
+        $this->expectException(\League\Flysystem\UnableToMoveFile::class);
+
+        $adapter->move('source.txt', 'destination.txt', new Config());
+    }
 }
