@@ -7,7 +7,6 @@ namespace KalprajSolutions\LaravelOnedriveFilesystem;
 use Illuminate\Filesystem\FilesystemAdapter;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\ServiceProvider;
-use League\Flysystem\Filesystem;
 
 class OneDriveServiceProvider extends ServiceProvider
 {
@@ -35,7 +34,6 @@ class OneDriveServiceProvider extends ServiceProvider
             $userId = $config['user_id'] ?? $config['userId'];
             $basePath = $config['base_path'] ?? $config['basePath'] ?? null;
 
-            // Create OneDrive instance for token management
             $onedrive = new OneDrive(
                 clientId: $clientId,
                 tenantId: $tenantId,
@@ -44,16 +42,15 @@ class OneDriveServiceProvider extends ServiceProvider
                 basePath: $basePath
             );
 
-            // Create OneDriveAdapter with the access token from OneDrive
-            $adapter = new OneDriveAdapter(
-                accessToken: $onedrive->getAccessToken(),
-                userId: $userId,
-                basePath: $basePath
-            );
+            if (interface_exists(\League\Flysystem\FilesystemAdapter::class)) {
+                return new FilesystemAdapter(
+                    $onedrive->getFilesystem(),
+                    $onedrive->getFlysystemAdapter(),
+                    $config
+                );
+            }
 
-            $filesystem = new Filesystem($adapter);
-
-            return new FilesystemAdapter($filesystem, $adapter, $config);
+            return new FilesystemAdapter($onedrive->getFilesystem());
         });
     }
 }
