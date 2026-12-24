@@ -66,7 +66,7 @@ class OneDrive
         $expiresIn = isset($token['expires_in']) ? (int) $token['expires_in'] : 3599;
         $ttl = max(1, $expiresIn - 60);
 
-        Cache::put($cacheKey, $token['access_token'], now()->addSeconds($ttl));
+        Cache::put($cacheKey, $token['access_token'], $ttl);
 
         return $token['access_token'];
     }

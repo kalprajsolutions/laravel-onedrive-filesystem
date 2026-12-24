@@ -354,13 +354,15 @@ class GraphClient
             $statusCode = $response->getStatusCode();
             $body = (string) $response->getBody();
             $data = json_decode($body, true);
-            $operationStatus = is_array($data) ? ($data['status'] ?? null) : null;
+            $operationStatus = is_array($data) && isset($data['status']) && is_string($data['status'])
+                ? strtolower($data['status'])
+                : null;
 
             if ($operationStatus === 'completed' || $operationStatus === 'succeeded') {
                 return;
             }
 
-            if ($operationStatus === 'failed' || $operationStatus === 'cancelled') {
+            if ($operationStatus === 'failed' || $operationStatus === 'cancelled' || $operationStatus === 'canceled') {
                 $message = $body;
 
                 if (is_array($data) && isset($data['error']['message']) && is_string($data['error']['message'])) {
