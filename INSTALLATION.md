@@ -2,9 +2,9 @@
 
 ## Prerequisites
 
-- PHP 8.1 or higher (PHP 8.3 or higher for Laravel 13)
-- Laravel 10, 11, 12, or 13
-- Guzzle HTTP client
+- PHP 8.0 or higher (PHP 8.3 or higher for Laravel 13)
+- Laravel 8, 9, 10, 11, 12, or 13
+- Guzzle HTTP client (^7.0.1)
 
 ## Installation
 

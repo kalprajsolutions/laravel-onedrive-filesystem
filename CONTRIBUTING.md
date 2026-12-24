@@ -4,7 +4,7 @@ Thanks for considering a contribution to `laravel-onedrive-filesystem`!
 
 ## Setup
 
-Requirements: PHP 8.1+ and Composer.
+Requirements: PHP 8.0+ and Composer.
 
 ```bash
 git clone https://github.com/kalprajsolutions/laravel-onedrive-filesystem.git
@@ -18,10 +18,11 @@ Run these before opening a PR (the CI workflow runs the same ones):
 
 ```bash
 composer validate
-find src -name '*.php' -print0 | xargs -0 -n1 php -l
+find src tests -name '*.php' -print0 | xargs -0 -n1 php -l
+composer test
 ```
 
-There is no test suite yet. If you add behavior, a small PHPUnit test for the adapter (path building, request payloads) is very welcome.
+The test suite uses mocked Guzzle responses and never calls the real Microsoft Graph API. CI runs it against Laravel 8-13 and PHP 8.0-8.5.
 
 ## Opening a PR
 

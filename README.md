@@ -21,7 +21,7 @@ Use **Microsoft OneDrive for Business** as a native Laravel filesystem disk. Thi
 
 Works with `Storage::disk('onedrive')` exactly like local or S3 storage. Upload files, download files, manage directories, generate sharing URLs — all through Laravel's standard Storage facade.
 
-**Laravel 10, 11, 12, and 13** supported. **PHP 8.1+** required (Laravel 13 needs PHP 8.3+).
+**Laravel 8, 9, 10, 11, 12, and 13** supported. **PHP 8.0+** required (Laravel 13 needs PHP 8.3+). Laravel 8 uses Flysystem 1; Laravel 9+ uses Flysystem 3. The correct adapter is selected automatically.
 
 ![Demo of laravel-onedrive-filesystem: uploading to OneDrive through the Storage facade and seeing the file in OneDrive](docs/demo.gif)
 
@@ -64,6 +64,14 @@ This package fixes all of that. It registers as a real Laravel filesystem driver
 ---
 
 ## Installation
+
+### Requirements
+
+- PHP 8.0 or newer (`^8.0`)
+- Laravel 8, 9, 10, 11, 12, or 13
+- Guzzle 7
+
+Laravel 8 ships with Flysystem 1 and Laravel 9+ ships with Flysystem 3. The package includes a separate adapter for each and selects the right one at runtime.
 
 Install via Composer:
 
@@ -113,6 +121,8 @@ Add the OneDrive disk to `config/filesystems.php`:
     ],
 ],
 ```
+
+Both snake_case (`client_id`, `tenant_id`, `client_secret`, `user_id`, `base_path`) and camelCase (`clientId`, `tenantId`, `clientSecret`, `userId`, `basePath`) keys are accepted.
 
 ### Multiple Accounts
 
@@ -211,8 +221,8 @@ Storage::disk('onedrive')->putFileAs('documents', $request->file('document'), 'c
 // Return a download response
 return Storage::disk('onedrive')->download('document.pdf', 'my-document.pdf');
 
-// Get a sharing URL
-$url = Storage::disk('onedrive')->getUrl('document.pdf');
+// Get a sharing URL (uses the adapter's getUrl() method)
+$url = Storage::disk('onedrive')->url('document.pdf');
 
 // Stream large files
 $source = Storage::disk('onedrive')->readStream('large-file.zip');
@@ -292,7 +302,7 @@ Storage::disk('onedrive')->deleteDirectory('Documents/OldFolder');
 | `allDirectories($directory)` | List all directories recursively |
 | `createDirectory($path)` | Create a directory |
 | `deleteDirectory($directory)` | Delete a directory |
-| `getUrl($path)` | Get a sharing URL |
+| `url($path)` | Get a sharing URL |
 
 ---
 
@@ -317,7 +327,11 @@ php artisan backup:run
 
 ## Token Caching
 
-Access tokens are automatically cached using Laravel's default cache driver. You don't need to configure anything — the package handles token acquisition and refresh transparently. Make sure your cache driver is properly configured (Redis, Memcached, or database all work fine).
+Access tokens are cached as plain strings using Laravel's default cache driver, with a TTL of `expires_in` minus 60 seconds. The cache key is built from the client ID, tenant ID, and a SHA-256 hash of the client secret, so disks with different credentials never share tokens.
+
+The token is resolved through a provider on every Graph request instead of being captured when the disk is created. Long-running queue workers and scheduled jobs therefore fetch a new token after the cached one expires. Legacy cache entries that stored an array with a Carbon expiry are ignored and replaced on first use.
+
+Make sure your cache driver is properly configured (Redis, Memcached, or database all work fine).
 
 ---
 
@@ -325,7 +339,7 @@ Access tokens are automatically cached using Laravel's default cache driver. You
 
 ### What Laravel versions are supported?
 
-Laravel 10, 11, 12, and 13.
+Laravel 8, 9, 10, 11, 12, and 13. PHP 8.0+ is required (Laravel 13 requires PHP 8.3+). Laravel 8 uses Flysystem 1; Laravel 9+ uses Flysystem 3.
 
 ### Can I use this with personal Microsoft accounts?
 
@@ -337,26 +351,7 @@ Set `GRAPH_BASE_PATH` in your `.env` to a folder name. All file operations will 
 
 ### Does this support large file uploads?
 
-Yes. The adapter uses Microsoft Graph upload sessions for files that exceed the simple upload limit.
-
-```php
-/**
- * Microsoft Graph's simple "PUT .../content" endpoint only supports
- * files up to 4 MiB. Anything larger MUST go through an upload session.
- *
- * @see https://learn.microsoft.com/en-us/graph/api/driveitem-put-content
- */
-private const SIMPLE_UPLOAD_MAX_BYTES = 4 * 1024 * 1024;
-
-/**
- * Each upload-session fragment (except the last) must be a multiple of
- * 320 KiB, and the docs warn you may be throttled above 60 MiB per
- * request. 10 MiB is a safe multiple of 320 KiB well under that ceiling.
- *
- * @see https://learn.microsoft.com/en-us/graph/api/driveitem-createuploadsession
- */
-private const CHUNK_SIZE = 10 * 1024 * 1024;
-```
+Yes. Files up to 4 MiB use Microsoft Graph's simple upload endpoint. Larger files use a resumable upload session with 10 MiB chunks (a multiple of Microsoft's 320 KiB fragment requirement) and retry handling for transient chunk failures.
 
 ### How do I get support?
 
@@ -366,11 +361,7 @@ Open an issue on [GitHub](https://github.com/kalprajsolutions/laravel-onedrive-f
 
 ## Changelog
 
-See [CHANGELOG.md](CHANGELOG.md) for recent changes.
-
-**v1.2** — Added Laravel 13 support.
-
-**v1.1** — Added chunk upload support for files larger than 4 MiB via Microsoft Graph upload sessions.
+See [CHANGELOG.md](CHANGELOG.md) for the full history of changes.
 
 ## Contributing
 
