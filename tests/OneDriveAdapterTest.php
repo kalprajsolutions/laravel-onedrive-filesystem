@@ -8,20 +8,32 @@ use KalprajSolutions\LaravelOnedriveFilesystem\OneDriveAdapter;
 use League\Flysystem\Config;
 use League\Flysystem\DirectoryAttributes;
 use League\Flysystem\FileAttributes;
+use League\Flysystem\UnableToCopyFile;
 use League\Flysystem\UnableToReadFile;
 use League\Flysystem\UnableToRetrieveMetadata;
 use League\Flysystem\UnableToSetVisibility;
+use League\Flysystem\UnableToListContents;
 use League\Flysystem\UnableToWriteFile;
 
 class OneDriveAdapterTest extends TestCase
 {
-    private function makeAdapter(array $responses, ?string $basePath = null): OneDriveAdapter
+    protected function setUp(): void
     {
-        $adapter = new OneDriveAdapter('test-token', 'user-123', $basePath);
+        parent::setUp();
 
-        $this->setClientProperty($adapter, $this->mockGraphClient($responses));
+        if (! interface_exists(\League\Flysystem\FilesystemAdapter::class)) {
+            $this->markTestSkipped('Flysystem 3 adapter tests require league/flysystem ^3.0.');
+        }
+    }
 
-        return $adapter;
+    private function makeAdapter(
+        array $responses,
+        ?string $basePath = null,
+        int $copyTimeoutSeconds = 60
+    ): OneDriveAdapter {
+        $graph = $this->makeGraphClient($responses, 'test-token', $basePath, $copyTimeoutSeconds);
+
+        return new OneDriveAdapter('test-token', 'user-123', $basePath, $graph);
     }
 
     private function baseUrl(): string
@@ -90,6 +102,31 @@ class OneDriveAdapterTest extends TestCase
         } catch (UnableToWriteFile $exception) {
             $this->assertStringContainsString('boom', $exception->getMessage());
         }
+    }
+
+    public function testWriteUsesUploadSessionForLargeFiles(): void
+    {
+        $uploadUrl = 'https://upload.example/session/1';
+        $adapter = $this->makeAdapter([
+            $this->jsonResponse(200, ['uploadUrl' => $uploadUrl]),
+            $this->jsonResponse(201, ['id' => 'item-1', 'name' => 'large.bin']),
+        ]);
+
+        $contents = str_repeat('a', (4 * 1024 * 1024) + 1);
+        $adapter->write('large.bin', $contents, new Config());
+
+        $sessionRequest = $this->assertRequest(
+            0,
+            'POST',
+            $this->baseUrl() . '/root:/large.bin:/createUploadSession'
+        );
+        $this->assertSame('Bearer test-token', $sessionRequest->getHeaderLine('Authorization'));
+        $this->assertSame('replace', $this->requestJson($sessionRequest)['item']['@microsoft.graph.conflictBehavior']);
+
+        $chunkRequest = $this->assertRequest(1, 'PUT', $uploadUrl);
+        $this->assertFalse($chunkRequest->hasHeader('Authorization'));
+        $this->assertSame('bytes 0-4194304/4194305', $chunkRequest->getHeaderLine('Content-Range'));
+        $this->assertSame('4194305', $chunkRequest->getHeaderLine('Content-Length'));
     }
 
     public function testReadReturnsFileContents(): void
@@ -413,6 +450,24 @@ class OneDriveAdapterTest extends TestCase
         $this->assertStringContainsString('user-123', $url);
     }
 
+    public function testGetUrlThroughLaravelFilesystemAdapter(): void
+    {
+        $adapter = $this->makeAdapter([
+            $this->jsonResponse(200, ['id' => 'item-1']),
+            $this->jsonResponse(200, [
+                'link' => ['webUrl' => 'https://onedrive.live.com/share/abc'],
+            ]),
+        ]);
+
+        $filesystem = new \League\Flysystem\Filesystem($adapter);
+        $laravelAdapter = new \Illuminate\Filesystem\FilesystemAdapter($filesystem, $adapter, []);
+
+        $this->assertSame('https://onedrive.live.com/share/abc', $laravelAdapter->url('folder/file.txt'));
+
+        $this->assertRequest(0, 'GET', $this->baseUrl() . '/root:/folder/file.txt');
+        $this->assertRequest(1, 'POST', $this->baseUrl() . '/items/item-1/createLink');
+    }
+
     public function testSetVisibilityIsNotSupported(): void
     {
         $adapter = $this->makeAdapter([]);
@@ -493,5 +548,224 @@ class OneDriveAdapterTest extends TestCase
         $this->expectException(\League\Flysystem\UnableToMoveFile::class);
 
         $adapter->move('source.txt', 'destination.txt', new Config());
+    }
+
+    public function testCopyUsesRootParentReferenceAndPollsMonitorUntilCompleted(): void
+    {
+        $adapter = $this->makeAdapter([
+            $this->emptyResponse(202, ['Location' => 'https://monitor.example/operations/1']),
+            $this->jsonResponse(202, ['status' => 'inProgress']),
+            $this->jsonResponse(202, ['status' => 'completed']),
+        ]);
+
+        $adapter->copy('folder/source.txt', 'archive/target.txt', new Config());
+
+        $this->assertCount(3, $this->history);
+
+        $copyRequest = $this->assertRequest(
+            0,
+            'POST',
+            $this->baseUrl() . '/root:/folder/source.txt:/copy'
+        );
+
+        $json = $this->requestJson($copyRequest);
+        $this->assertSame('/drive/root:/archive', $json['parentReference']['path']);
+        $this->assertSame('target.txt', $json['name']);
+        $this->assertSame('Bearer test-token', $copyRequest->getHeaderLine('Authorization'));
+
+        $progressRequest = $this->assertRequest(1, 'GET', 'https://monitor.example/operations/1');
+        $this->assertFalse($progressRequest->hasHeader('Authorization'));
+        $this->assertRequest(2, 'GET', 'https://monitor.example/operations/1');
+    }
+
+    public function testCopyToRootUsesRootParentReference(): void
+    {
+        $adapter = $this->makeAdapter([
+            $this->emptyResponse(202, ['Location' => 'https://monitor.example/operations/2']),
+            $this->jsonResponse(200, ['status' => 'completed']),
+        ]);
+
+        $adapter->copy('folder/source.txt', 'target.txt', new Config());
+
+        $copyRequest = $this->assertRequest(
+            0,
+            'POST',
+            $this->baseUrl() . '/root:/folder/source.txt:/copy'
+        );
+
+        $this->assertSame('/drive/root:', $this->requestJson($copyRequest)['parentReference']['path']);
+    }
+
+    public function testCopyTreatsRedirectFromMonitorAsCompleted(): void
+    {
+        $adapter = $this->makeAdapter([
+            $this->emptyResponse(202, ['Location' => 'https://monitor.example/operations/redirect']),
+            $this->emptyResponse(303, ['Location' => 'https://graph.microsoft.com/v1.0/me/drive/items/item-1']),
+        ]);
+
+        $adapter->copy('source.txt', 'target.txt', new Config());
+
+        $this->assertCount(2, $this->history);
+        $this->assertRequest(1, 'GET', 'https://monitor.example/operations/redirect');
+    }
+
+    public function testCopyThrowsWhenMonitorReportsFailure(): void
+    {
+        $adapter = $this->makeAdapter([
+            $this->emptyResponse(202, ['Location' => 'https://monitor.example/operations/3']),
+            $this->jsonResponse(202, [
+                'status' => 'failed',
+                'error' => ['code' => 'nameAlreadyExists', 'message' => 'Name already exists'],
+            ]),
+        ]);
+
+        try {
+            $adapter->copy('source.txt', 'target.txt', new Config());
+            $this->fail('Expected UnableToCopyFile was not thrown.');
+        } catch (UnableToCopyFile $exception) {
+            $this->assertStringContainsString('Name already exists', $exception->getPrevious()->getMessage());
+        }
+    }
+
+    public function testCopyThrowsWhenMonitorTimesOut(): void
+    {
+        $adapter = $this->makeAdapter([
+            $this->emptyResponse(202, ['Location' => 'https://monitor.example/operations/4']),
+            $this->jsonResponse(202, ['status' => 'inProgress']),
+        ], null, 0);
+
+        try {
+            $adapter->copy('source.txt', 'target.txt', new Config());
+            $this->fail('Expected UnableToCopyFile was not thrown.');
+        } catch (UnableToCopyFile $exception) {
+            $this->assertStringContainsString('timed out', $exception->getPrevious()->getMessage());
+        }
+    }
+
+    public function testCopyThrowsOnApiError(): void
+    {
+        $adapter = $this->makeAdapter([
+            $this->jsonResponse(409, ['error' => ['code' => 'nameAlreadyExists']]),
+        ]);
+
+        $this->expectException(UnableToCopyFile::class);
+
+        $adapter->copy('source.txt', 'destination.txt', new Config());
+    }
+
+    public function testDeleteTreatsNotFoundAsSuccess(): void
+    {
+        $adapter = $this->makeAdapter([
+            $this->jsonResponse(404, ['error' => ['code' => 'itemNotFound']]),
+        ]);
+
+        $adapter->delete('missing.txt');
+
+        $this->assertRequest(0, 'DELETE', $this->baseUrl() . '/root:/missing.txt');
+    }
+
+    public function testDeleteDirectoryTreatsNotFoundAsSuccess(): void
+    {
+        $adapter = $this->makeAdapter([
+            $this->jsonResponse(404, ['error' => ['code' => 'itemNotFound']]),
+        ]);
+
+        $adapter->deleteDirectory('missing-folder');
+
+        $this->assertRequest(0, 'DELETE', $this->baseUrl() . '/root:/missing-folder');
+    }
+
+    public function testListContentsFollowsOdataNextLink(): void
+    {
+        $nextLink = $this->baseUrl() . '/root:/docs:/children?$skiptoken=page2';
+
+        $adapter = $this->makeAdapter([
+            $this->jsonResponse(200, [
+                'value' => [
+                    ['name' => 'first.txt', 'size' => 1, 'file' => ['mimeType' => 'text/plain']],
+                ],
+                '@odata.nextLink' => $nextLink,
+            ]),
+            $this->jsonResponse(200, [
+                'value' => [
+                    ['name' => 'second.txt', 'size' => 2, 'file' => ['mimeType' => 'text/plain']],
+                ],
+            ]),
+        ]);
+
+        $items = iterator_to_array($adapter->listContents('docs', false), false);
+
+        $this->assertCount(2, $items);
+        $this->assertSame('docs/first.txt', $items[0]->path());
+        $this->assertSame('docs/second.txt', $items[1]->path());
+
+        $this->assertRequest(0, 'GET', $this->baseUrl() . '/root:/docs:/children');
+        $this->assertRequest(1, 'GET', $nextLink);
+        $this->assertSame('Bearer test-token', $this->requestAt(1)->getHeaderLine('Authorization'));
+    }
+
+    public function testListContentsReturnsEmptyOnNotFound(): void
+    {
+        $adapter = $this->makeAdapter([
+            $this->jsonResponse(404, ['error' => ['code' => 'itemNotFound']]),
+        ]);
+
+        $this->assertSame([], iterator_to_array($adapter->listContents('missing', false)));
+    }
+
+    public function testListContentsThrowsOnNonNotFoundApiError(): void
+    {
+        $adapter = $this->makeAdapter([
+            $this->jsonResponse(500, ['error' => ['message' => 'boom']]),
+        ]);
+
+        $this->expectException(UnableToListContents::class);
+
+        iterator_to_array($adapter->listContents('docs', false));
+    }
+
+    public function testPathSegmentsAreUrlEncoded(): void
+    {
+        $adapter = $this->makeAdapter([
+            $this->jsonResponse(200, ['id' => 'item-1']),
+        ]);
+
+        $adapter->getMetadata('folder name/a#b%c?d.txt');
+
+        $this->assertRequest(
+            0,
+            'GET',
+            $this->baseUrl() . '/root:/folder%20name/a%23b%25c%3Fd.txt'
+        );
+    }
+
+    public function testDirectoryPathSegmentsAreUrlEncodedForListing(): void
+    {
+        $adapter = $this->makeAdapter([
+            $this->jsonResponse(200, ['value' => []]),
+        ]);
+
+        iterator_to_array($adapter->listContents('folder name/dir#1%?', false));
+
+        $this->assertRequest(
+            0,
+            'GET',
+            $this->baseUrl() . '/root:/folder%20name/dir%231%25%3F:/children'
+        );
+    }
+
+    public function testBasePathWithSpecialCharactersIsUrlEncoded(): void
+    {
+        $adapter = $this->makeAdapter([
+            $this->jsonResponse(200, ['id' => 'item-1']),
+        ], 'My App#1');
+
+        $adapter->getMetadata('folder/file.txt');
+
+        $this->assertRequest(
+            0,
+            'GET',
+            $this->baseUrl() . '/root:/My%20App%231/folder/file.txt'
+        );
     }
 }

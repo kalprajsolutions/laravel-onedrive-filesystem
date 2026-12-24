@@ -9,9 +9,9 @@ use GuzzleHttp\Handler\MockHandler;
 use GuzzleHttp\HandlerStack;
 use GuzzleHttp\Middleware;
 use GuzzleHttp\Psr7\Response;
+use KalprajSolutions\LaravelOnedriveFilesystem\GraphClient;
 use Orchestra\Testbench\TestCase as OrchestraTestCase;
 use Psr\Http\Message\RequestInterface;
-use ReflectionProperty;
 
 abstract class TestCase extends OrchestraTestCase
 {
@@ -42,20 +42,31 @@ abstract class TestCase extends OrchestraTestCase
 
         return new Client(array_merge([
             'handler' => $stack,
-            'headers' => [
-                'Authorization' => 'Bearer test-token',
-            ],
         ], $options));
     }
 
     /**
-     * Replace a private/protected HTTP client property on an object under test.
+     * @param  array<int, mixed>  $responses
      */
-    protected function setClientProperty(object $object, Client $client, string $property = 'client'): void
-    {
-        $reflection = new ReflectionProperty($object, $property);
-        $reflection->setAccessible(true);
-        $reflection->setValue($object, $client);
+    protected function makeGraphClient(
+        array $responses,
+        string $token = 'test-token',
+        ?string $basePath = null,
+        int $copyTimeoutSeconds = 60,
+        int $copyPollIntervalMilliseconds = 0
+    ): GraphClient {
+        $client = $this->mockGraphClient($responses);
+
+        return new GraphClient(
+            'user-123',
+            static function () use ($token): string {
+                return $token;
+            },
+            $basePath,
+            $client,
+            $copyTimeoutSeconds,
+            $copyPollIntervalMilliseconds
+        );
     }
 
     protected function jsonResponse(int $status, array $data = [], array $headers = []): Response
